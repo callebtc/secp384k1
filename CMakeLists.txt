@@ -69,6 +69,24 @@ set(SECP384K1_ECMULT_WINDOW_SIZE 15 CACHE STRING "Window size for ecmult precomp
 set_property(CACHE SECP384K1_ECMULT_WINDOW_SIZE PROPERTY STRINGS 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24)
 include(CheckStringOptionValue)
 check_string_option_value(SECP384K1_ECMULT_WINDOW_SIZE)
+
+# Read the limit emitted by precompute_ecmult so regenerated tables are accepted.
+set(ecmult_table "${PROJECT_SOURCE_DIR}/src/precomputed_ecmult.c")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ecmult_table}")
+file(STRINGS "${ecmult_table}" ecmult_window_guard LIMIT_COUNT 1
+  REGEX "^#[ \t]*if[ \t]+ECMULT_WINDOW_SIZE[ \t]*>[ \t]*[0-9]+[ \t]*$")
+if(NOT ecmult_window_guard)
+  message(FATAL_ERROR "Could not determine the ECMULT_WINDOW_SIZE limit in src/precomputed_ecmult.c.")
+endif()
+string(REGEX MATCH "[0-9]+" ecmult_table_max_window_size "${ecmult_window_guard}")
+if(SECP384K1_ECMULT_WINDOW_SIZE GREATER ecmult_table_max_window_size)
+  message(FATAL_ERROR
+    "SECP384K1_ECMULT_WINDOW_SIZE=${SECP384K1_ECMULT_WINDOW_SIZE} exceeds the precomputed table limit of ${ecmult_table_max_window_size}.\n"
+    "Choose a supported window size or regenerate src/precomputed_ecmult.c before configuring. "
+    "See 'Using a larger verification window' in README.md."
+  )
+endif()
+
 target_compile_definitions(secp384k1_common INTERFACE
   ECMULT_WINDOW_SIZE=${SECP384K1_ECMULT_WINDOW_SIZE}
 )

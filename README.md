@@ -104,6 +104,14 @@ To maintain a pristine source tree, CMake encourages to perform an out-of-source
 
 To compile optional modules (such as recovery), you need to run `cmake` with additional flags (such as `-DSECP384K1_ENABLE_MODULE_RECOVERY=ON`). Run `cmake -B build -LH` or `ccmake -B build` to see the full list of available flags.
 
+### Using a larger verification window
+
+The checked-in verification table in `src/precomputed_ecmult.c` supports window sizes up to 15. To use a larger window, regenerate the table before configuring CMake. For example, with a POSIX compiler and shell, run these commands from the source root for window size 16:
+
+    $ cc -O2 -DVERIFY -DECMULT_WINDOW_SIZE=16 src/precompute_ecmult.c -o precompute_ecmult
+    $ ./precompute_ecmult
+    $ cmake -B build -DSECP384K1_ECMULT_WINDOW_SIZE=16
+
 ### Cross compiling
 
 To alleviate issues with cross compiling, preconfigured toolchain files are available in the `cmake` directory.
