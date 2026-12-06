@@ -859,8 +859,27 @@ void run_silentpayments_test_vectors(void) {
     }
 }
 
+static void test_scan_tweak_add(void) {
+    secp384k1_ge fixed, fallback;
+    secp384k1_scalar tweak;
+    int i;
+    for (i = 0; i < 8; ++i) {
+        testutil_random_scalar_order(&tweak);
+        fixed = fallback = secp384k1_ge_const_g;
+        CHECK(secp384k1_silentpayments_scan_tweak_add(CTX, &fixed, &tweak));
+        CHECK(secp384k1_silentpayments_scan_tweak_add(secp384k1_context_static, &fallback, &tweak));
+        CHECK(secp384k1_ge_eq_var(&fixed, &fallback));
+    }
+    /* (-G) + 1*G produces the point at infinity in either context. */
+    secp384k1_ge_neg(&fixed, &secp384k1_ge_const_g);
+    fallback = fixed;
+    CHECK(!secp384k1_silentpayments_scan_tweak_add(CTX, &fixed, &secp384k1_scalar_one));
+    CHECK(!secp384k1_silentpayments_scan_tweak_add(secp384k1_context_static, &fallback, &secp384k1_scalar_one));
+}
+
 /* --- Test registry --- */
 static const struct tf_test_entry tests_silentpayments[] = {
+    CASE1(test_scan_tweak_add),
     CASE1(test_recipient_sort),
     CASE1(test_send_api),
     CASE1(test_label_api),

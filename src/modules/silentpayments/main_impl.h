@@ -507,6 +507,22 @@ static int secp384k1_silentpayments_check_label_batch(
     return -1;
 }
 
+/* A scan computes key + tweak*G. With a built context the fixed-base comb
+ * can compute the generator term directly, followed by one addition. */
+static int secp384k1_silentpayments_scan_tweak_add(const secp384k1_context *ctx, secp384k1_ge *key, const secp384k1_scalar *tweak) {
+    secp384k1_gej point;
+    if (!secp384k1_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx)) {
+        return secp384k1_eckey_pubkey_tweak_add(key, tweak);
+    }
+    secp384k1_ecmult_gen_gej(&ctx->ecmult_gen_ctx, &point, tweak);
+    secp384k1_gej_add_ge(&point, &point, key);
+    if (secp384k1_gej_is_infinity(&point)) {
+        return 0;
+    }
+    secp384k1_ge_set_gej(key, &point);
+    return 1;
+}
+
 int secp384k1_silentpayments_recipient_scan_outputs(
     const secp384k1_context *ctx,
     secp384k1_silentpayments_found_output **found_outputs, uint32_t *n_found_outputs,
@@ -590,7 +606,7 @@ int secp384k1_silentpayments_recipient_scan_outputs(
             return 0;
         }
 
-        if (!secp384k1_eckey_pubkey_tweak_add(&unlabeled_output_ge, &t_k_scalar)) {
+        if (!secp384k1_silentpayments_scan_tweak_add(ctx, &unlabeled_output_ge, &t_k_scalar)) {
             secp384k1_scalar_clear(&t_k_scalar);
             secp384k1_memclear_explicit(&shared_secret, sizeof(shared_secret));
             return 0;
