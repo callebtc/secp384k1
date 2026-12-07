@@ -1,0 +1,10 @@
+name = "secp384k1"
+version = "0.1.0"
+defaultTargets = ["Secp384k1", "secp384k1_diff"]
+
+[[lean_lib]]
+name = "Secp384k1"
+
+[[lean_exe]]
+name = "secp384k1_diff"
+root = "Secp384k1.DiffHarness"

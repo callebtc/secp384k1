@@ -1,0 +1,86 @@
+name: Lean 4 Formal Verification
+
+on:
+  push:
+    branches: [master, main, lean4-verification]
+  pull_request:
+
+jobs:
+  lean-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install elan & Lean 4 toolchain
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          cd lean && "$HOME/.elan/bin/elan" show
+
+      - name: Ensure zero sorry / axiom / native_decide
+        run: |
+          if grep -rnE '^\s*(sorry|axiom\b)|by\s+native_decide|\bsorry\b' lean/Secp384k1/ | grep -vE '^\S+:[0-9]+:\s*(--|/-|  )'; then
+            echo "Found forbidden sorry/axiom/native_decide!"
+            exit 1
+          fi
+
+      - name: Build Lean 4 proofs and differential reference executable
+        working-directory: lean
+        run: lake build
+
+      - name: Run C90 (64-bit & 32-bit) differential verification with VERIFY + UBSan + ASan
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang
+          SANITIZERS=undefined,address ./lean/c_diff/run_diff.sh
+
+      - name: Verify live C90 LLVM-IR -> Lean 4 BitVec64 equivalence
+        run: |
+          python3 lean/c_equiv/llvm_to_lean.py
+          cd lean && lake build Secp384k1.LlvmEquiv
+
+  lean-mathlib:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install elan & Lean 4 toolchain
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          cd lean-mathlib && "$HOME/.elan/bin/elan" show
+
+      - name: Ensure zero sorry / axiom / native_decide in lean-mathlib
+        run: |
+          if grep -rnE '^\s*(sorry|axiom\b)|by\s+native_decide|\bsorry\b' lean-mathlib/Secp384k1Mathlib/ | grep -vE '^\S+:[0-9]+:\s*(--|/-|  )'; then
+            echo "Found forbidden sorry/axiom/native_decide!"
+            exit 1
+          fi
+
+      - name: Fetch Mathlib cache and build lean-mathlib bridge
+        working-directory: lean-mathlib
+        run: |
+          lake exe cache get
+          lake build
+
+  constant-time-valgrind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install valgrind & clang
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq valgrind clang
+
+      - name: Run Valgrind ctgrind constant-time verification (64-bit & 32-bit)
+        run: |
+          clang -O2 -Wall -Wextra -Wno-unused-function -Isrc -Iinclude -DVALGRIND -DSECP384K1_WIDEMUL_INT128 \
+            lean/c_diff/ct_test.c src/precomputed_ecmult.c src/precomputed_ecmult_gen.c -o /tmp/ct_test_64
+          valgrind --error-exitcode=1 /tmp/ct_test_64 | tee /tmp/ct64.out
+          grep -q "checkmem_running=1" /tmp/ct64.out
+
+          clang -O2 -Wall -Wextra -Wno-unused-function -Isrc -Iinclude -DVALGRIND -DUSE_FORCE_WIDEMUL_INT64 \
+            lean/c_diff/ct_test.c src/precomputed_ecmult.c src/precomputed_ecmult_gen.c -o /tmp/ct_test_32
+          valgrind --error-exitcode=1 /tmp/ct_test_32 | tee /tmp/ct32.out
+          grep -q "checkmem_running=1" /tmp/ct32.out
